@@ -2,7 +2,9 @@
 
 **Status:** DRAFT — do not post yet. Post after the GitHub repo is
 public (so the repo link can be added) and before the 15 Dec 23:59 UTC
-submission deadline.
+submission deadline. Repo is public since 2026-12-02:
+https://github.com/Oceanwavye/solana-hidden-gems-screener — add it as
+the first reply. Author: @Oceanwavye.
 
 ## Post
 

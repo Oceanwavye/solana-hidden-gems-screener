@@ -122,6 +122,9 @@ def upstream_path(kind, **kw):
         return "/search/pools"
     if kind == "ohlcv":
         return f"/networks/solana/pools/{kw['address']}/ohlcv/day"
+    if kind == "megafilter":
+        # Pro/Demo only: the keyless GeckoTerminal API returns 401 here.
+        return "/pools/megafilter"
     raise ValueError(f"unknown upstream kind: {kind}")
 
 
@@ -186,21 +189,146 @@ def _pct(part, whole):
     return round(100.0 * part / whole, 1) if whole else 0.0
 
 
-def build_insights(feed, rows):
+# ------------------------------------------- daily snapshots (day-over-day)
+# One snapshot per feed per UTC date, kept in app/data/snapshots.json.
+# The file is gitignored: it is local history, not part of the product.
+# A snapshot is only ever written from live rows fetched just now, and a
+# change is only ever reported against a snapshot from an earlier date —
+# never invented, never a same-day "change" of ~0.
+DATA_DIR = os.path.join(BASE_DIR, "data")
+SNAPSHOT_FILE = os.path.join(DATA_DIR, "snapshots.json")
+
+
+def snapshot_for(feed, rows):
+    """The feed's key numbers today, in a form a later day can compare to."""
+    total_vol = sum(r["volume_24h_usd"] for r in rows)
+    top3_vol = sum(r["volume_24h_usd"] for r in sorted(rows, key=lambda r: -r["volume_24h_usd"])[:3])
+    scores = sorted(r["score"] for r in rows)
+    median_score = scores[len(scores) // 2] if scores else 0.0
+    survived = [r for r in rows if r["liquidity_usd"] >= 5_000 and r["volume_24h_usd"] >= 1_000]
+    leaders = [r for r in rows if r["volume_24h_usd"] >= 1_000]
+    mover = max(leaders, key=lambda r: r["change_24h_pct"], default=None)
+    dex_vol = {}
+    for r in rows:
+        dex = (r.get("dex") or "").strip()
+        if dex:
+            dex_vol[dex] = dex_vol.get(dex, 0.0) + r["volume_24h_usd"]
+    dex_shares = {d: _pct(v, total_vol) for d, v in dex_vol.items()}
+    dex_top = max(dex_shares, key=lambda d: dex_shares[d], default=None)
+    return {
+        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "feed": feed,
+        "pool_count": len(rows),
+        "total_vol": round(total_vol, 2),
+        "concentration": _pct(top3_vol, total_vol),
+        "median_score": round(median_score, 1),
+        "survival_count": len(survived),
+        "survival_total": len(rows),
+        "dex_top": dex_top,
+        "dex_top_share": dex_shares.get(dex_top) if dex_top else None,
+        "dex_shares": dex_shares,
+        "mover_symbol": (mover["token_symbol"] or mover["token_name"]) if mover else None,
+        "mover_change": round(mover["change_24h_pct"], 1) if mover else None,
+        "mover_vol": round(mover["volume_24h_usd"], 2) if mover else None,
+    }
+
+
+def load_snapshots():
+    try:
+        with open(SNAPSHOT_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def previous_snapshot(feed, today):
+    """The latest snapshot for this feed from a date before today, or None."""
+    best = None
+    for snap in load_snapshots().values():
+        if snap.get("feed") != feed or not snap.get("date") or snap["date"] >= today:
+            continue
+        if best is None or snap["date"] > best["date"]:
+            best = snap
+    return best
+
+
+def save_snapshot(snap):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        data = load_snapshots()
+        data[f"{snap['feed']}:{snap['date']}"] = snap
+        tmp = SNAPSHOT_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+        os.replace(tmp, SNAPSHOT_FILE)
+    except Exception as exc:  # snapshots must never break the board
+        print(f"snapshot save failed: {exc}")
+
+
+def _change_lines(today, prev):
+    """Honest day-over-day lines: only changes big enough to mean something.
+    Thresholds keep same-day noise and rounding out of the story."""
+    lines = []
+    d = today["concentration"] - prev["concentration"]
+    if abs(d) >= 0.5:
+        lines.append(
+            f"Volume concentration is {'up' if d > 0 else 'down'} {abs(d):.1f} points "
+            f"vs {prev['date']} ({prev['concentration']}% → {today['concentration']}% of 24h volume in the top 3)."
+        )
+    d = today["median_score"] - prev["median_score"]
+    if abs(d) >= 0.5:
+        lines.append(
+            f"Median Gem score is {'up' if d > 0 else 'down'} {abs(d):.1f} points "
+            f"vs {prev['date']} ({prev['median_score']} → {today['median_score']})."
+        )
+    if prev.get("total_vol") and today["total_vol"]:
+        pct_change = 100.0 * (today["total_vol"] - prev["total_vol"]) / prev["total_vol"]
+        if abs(pct_change) >= 1.0:
+            lines.append(
+                f"Total 24h volume is {'up' if pct_change > 0 else 'down'} {abs(pct_change):.0f}% "
+                f"vs {prev['date']} (${prev['total_vol']:,.0f} → ${today['total_vol']:,.0f})."
+            )
+    if today["feed"] == "new" and prev.get("survival_total"):
+        if today["survival_count"] != prev["survival_count"]:
+            lines.append(
+                f"New-pool survival is {'up' if today['survival_count'] > prev['survival_count'] else 'down'}: "
+                f"{today['survival_count']} of {today['survival_total']} newest pools clear the bar today "
+                f"vs {prev['survival_count']} of {prev['survival_total']} on {prev['date']}."
+            )
+    if today.get("dex_top") and prev.get("dex_top"):
+        if today["dex_top"] == prev["dex_top"]:
+            d = (today["dex_top_share"] or 0) - (prev["dex_top_share"] or 0)
+            if abs(d) >= 1.0:
+                lines.append(
+                    f"{today['dex_top']} {'gained' if d > 0 else 'lost'} share: "
+                    f"{today['dex_top_share']}% of 24h volume today vs {prev['dex_top_share']}% on {prev['date']}."
+                )
+        else:
+            lines.append(
+                f"{today['dex_top']} leads today with {today['dex_top_share']}% of 24h volume, "
+                f"taking over from {prev['dex_top']} ({prev['dex_top_share']}% on {prev['date']})."
+            )
+    return lines
+
+
+def build_insights(feed, rows, previous=None):
     """Analytics lens: a short, original takeaway from this feed's pools.
 
     This is what makes the entry Analytics, not just a screener: it answers
     "what's driving hidden gems today, and is it healthy?" from the live data
-    itself — volume concentration, new-pool survival, and the day's mover.
-    Every line is computed here from the fetched pools; nothing is
-    hand-written per token, and no Buy/Watch/Avoid verdict is given.
+    itself — volume concentration, new-pool survival, DEX share, and the
+    day's mover — and, when a snapshot from an earlier day exists, how each
+    of those moved vs that day. Every line is computed here from the fetched
+    pools; nothing is hand-written per token, and no Buy/Watch/Avoid verdict
+    is given.
     """
     if not rows:
         return {"headline": "No pools in this feed right now.", "lines": []}
-    total_vol = sum(r["volume_24h_usd"] for r in rows)
-    top3_vol = sum(r["volume_24h_usd"] for r in sorted(rows, key=lambda r: -r["volume_24h_usd"])[:3])
-    concentration = _pct(top3_vol, total_vol)
-    median_score = sorted(r["score"] for r in rows)[len(rows) // 2]
+    snap = snapshot_for(feed, rows)
+    total_vol = snap["total_vol"]
+    concentration = snap["concentration"]
+    median_score = snap["median_score"]
     leaders = [r for r in rows if r["volume_24h_usd"] >= 1_000]
     mover = max(leaders, key=lambda r: r["change_24h_pct"], default=None)
     lines = []
@@ -210,12 +338,21 @@ def build_insights(feed, rows):
             f"the top 3 trending pools take {concentration}% of this feed's 24h volume "
             f"(${total_vol:,.0f} across {len(rows)} pools)."
         )
-    else:
-        survived = [r for r in rows if r["liquidity_usd"] >= 5_000 and r["volume_24h_usd"] >= 1_000]
+    elif feed == "new":
         lines.append(
-            f"New-pool survival: {len(survived)} of {len(rows)} newest pools already have "
+            f"New-pool survival: {snap['survival_count']} of {len(rows)} newest pools already have "
             f"at least $5k liquidity and $1k of 24h volume; the rest are still unproven — "
             f"most new Solana pools never clear that bar."
+        )
+    else:  # megafilter: a quality-filtered set, not a "newest" feed
+        lines.append(
+            f"Megafilter set: {len(rows)} Solana pools clearing $5k liquidity and $1k of "
+            f"24h volume, ranked by Gem score — the filter, not the trend, picked these."
+        )
+    if snap["dex_top"]:
+        lines.append(
+            f"{snap['dex_top']} leads this feed: {snap['dex_top_share']}% of 24h volume "
+            f"runs through it."
         )
     if mover is not None:
         lines.append(
@@ -233,25 +370,84 @@ def build_insights(feed, rows):
         f"Median Gem score is {median_score:.1f}/100, and {flagged} of {len(rows)} pools "
         f"carry at least one risk flag (low liquidity, extreme move, or one-sided trading)."
     )
+    compared_to = None
+    if previous is not None and previous.get("date") and previous["date"] != snap["date"]:
+        changes = _change_lines(snap, previous)
+        if changes:
+            lines.extend(changes)
+            compared_to = previous["date"]
+        else:
+            lines.append("Versus yesterday, the tracked numbers are little changed.")
+            compared_to = previous["date"]
+    elif previous is None:
+        lines.append(
+            "First day tracked: this is today's baseline — check back tomorrow "
+            "to see how these numbers moved."
+        )
     headline = (
         f"{'Trending is concentrated' if feed == 'trending' and concentration >= 60 else 'Hidden gems are spread out today'} — "
         f"top 3 take {concentration}% of 24h volume; median score {median_score:.1f}/100."
         if feed == "trending"
-        else f"{len([r for r in rows if r['liquidity_usd'] >= 5_000 and r['volume_24h_usd'] >= 1_000])} of {len(rows)} newest pools look alive so far; median score {median_score:.1f}/100."
+        else f"{snap['survival_count']} of {len(rows)} newest pools look alive so far; median score {median_score:.1f}/100."
+        if feed == "new"
+        else f"Filtered pools, ranked by Gem score — median {median_score:.1f}/100."
     )
-    return {"headline": headline, "lines": lines}
+    return {"headline": headline, "lines": lines, "compared_to": compared_to, "snapshot": snap}
 
 
-def build_board(feed, min_liquidity, min_volume, sort):
-    status, data = upstream_get(
-        upstream_path(feed), {"include": "base_token,dex", "page": 1}
+def _fetch_feed(feed, page):
+    """One upstream call for one page of one feed. Returns (status, data)."""
+    if feed == "megafilter":
+        return upstream_get(
+            upstream_path("megafilter"),
+            {"page": page, "networks": "solana",
+             "reserve_in_usd_min": 5_000, "h24_volume_usd_min": 1_000,
+             "include": "base_token,dex", "sort": "h24_volume_usd_desc"},
+        )
+    return upstream_get(
+        upstream_path(feed), {"include": "base_token,dex", "page": page}
     )
-    if status != 200:
-        return status, data
+
+
+def _rows_from(data):
     pools = data.get("data") or []
     included = {item.get("id"): item for item in data.get("included") or []}
-    all_rows = [pool_row(pool, score, included) for score, pool in rank_pools(pools)]
-    insights = build_insights(feed, all_rows)
+    return [pool_row(pool, score, included) for score, pool in rank_pools(pools)]
+
+
+def build_board(feed, min_liquidity, min_volume, sort, page=1):
+    """Fetch one page of one feed, score it, and build the takeaway.
+
+    feed: "trending" | "new" | "megafilter". Megafilter needs a CoinGecko
+    API key (the keyless API returns 401 for it, verified live 2026-12-02):
+    it returns Solana pools clearing $5k liquidity and $1k of 24h volume,
+    sorted by 24h volume — the quality-filtered set the other feeds cannot
+    express. page is clamped to 1..10; each page is 20 pools.
+
+    The takeaway and the daily snapshot always describe page 1 of the feed,
+    never a later page: page 2's pools are not "today's" numbers. On a
+    later page the page-1 call is served from the 60s upstream cache, so
+    it costs no extra upstream request in practice.
+    """
+    page = max(1, min(10, int(page or 1)))
+    if feed == "megafilter" and not API_KEY:
+        return 400, {"error": "megafilter needs a CoinGecko API key — "
+                              "run with COINGECKO_API_KEY set, or use the Trending / Newest feeds"}
+    status, data = _fetch_feed(feed, page)
+    if status != 200:
+        return status, data
+    all_rows = _rows_from(data)
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    if page == 1:
+        insights = build_insights(feed, all_rows, previous=previous_snapshot(feed, today))
+        save_snapshot(insights["snapshot"])
+    else:
+        status1, data1 = _fetch_feed(feed, 1)
+        if status1 == 200:
+            insights = build_insights(feed, _rows_from(data1),
+                                       previous=previous_snapshot(feed, today))
+        else:
+            insights = build_insights(feed, all_rows, previous=None)
     rows = [
         row for row in all_rows
         if row["liquidity_usd"] >= min_liquidity and row["volume_24h_usd"] >= min_volume
@@ -270,6 +466,7 @@ def build_board(feed, min_liquidity, min_volume, sort):
         "attribution": ATTRIBUTION,
         "source": UPSTREAM_MODE,
         "feed": feed,
+        "page": page,
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "model": "tail-1",
         "count": len(rows),
@@ -309,15 +506,16 @@ class Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/pools":
             feed = (query.get("feed", ["trending"])[0] or "trending").lower()
-            if feed not in ("trending", "new"):
-                return self.send_json(400, {"error": "feed must be trending or new"})
+            if feed not in ("trending", "new", "megafilter"):
+                return self.send_json(400, {"error": "feed must be trending, new or megafilter"})
             sort = (query.get("sort", ["score"])[0] or "score").lower()
             try:
                 min_liq = float(query.get("min_liquidity", ["0"])[0] or 0)
                 min_vol = float(query.get("min_volume", ["0"])[0] or 0)
+                page = int(query.get("page", ["1"])[0] or 1)
             except ValueError:
-                return self.send_json(400, {"error": "min_liquidity/min_volume must be numbers"})
-            status, payload = build_board(feed, min_liq, min_vol, sort)
+                return self.send_json(400, {"error": "min_liquidity/min_volume/page must be numbers"})
+            status, payload = build_board(feed, min_liq, min_vol, sort, page=page)
             return self.send_json(status, payload)
 
         if path == "/api/search":

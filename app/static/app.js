@@ -18,7 +18,24 @@ const _bt = document.getElementById("brandTitle"); if (_bt) _bt.innerHTML = `Sol
 const _tg = document.getElementById("brandTagline"); if (_tg) _tg.textContent = `${BRAND.tagline} Data by CoinGecko API.`;
 const _ft = document.getElementById("brandFooter"); if (_ft) _ft.innerHTML = `Data by CoinGecko API · <b>${BRAND.fullTitle}</b> v1 · Built for the CoinGecko × Superteam hackathon, Analytics track`;
 const $ = (id) => document.getElementById(id);
-const state = { feed: "trending", sort: "score", rows: [] };
+const state = { feed: "trending", sort: "score", page: 1, rows: [] };
+
+function updatePager(count) {
+  $("pageLabel").textContent = `Page ${state.page}`;
+  $("prevPage").disabled = state.page <= 1;
+  $("nextPage").disabled = count < 20; // fewer than a full page: no more pages
+}
+
+// The Top filtered feed needs a CoinGecko API key (the keyless API
+// returns 401 for megafilter). Ask the server; if there is no key, the
+// button is disabled with the reason instead of being a dead button.
+fetch("/api/health").then((r) => r.json()).then((h) => {
+  const btn = $("megaBtn");
+  if (btn && !h.key_configured) {
+    btn.disabled = true;
+    btn.title = "Top filtered needs a CoinGecko API key — run the server with COINGECKO_API_KEY set";
+  }
+}).catch(() => { /* health check is best-effort; the API error will explain */ });
 
 const fmtUsd = (n) => {
   if (n == null || !isFinite(n)) return "—";
@@ -48,6 +65,7 @@ async function loadBoard() {
   const params = new URLSearchParams({
     feed: state.feed,
     sort: state.sort,
+    page: String(state.page),
     min_liquidity: $("minLiq").value || "0",
     min_volume: $("minVol").value || "0",
   });
@@ -56,14 +74,15 @@ async function loadBoard() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
     state.rows = data.rows || [];
-    $("meta").textContent = `Source: ${data.source} · ${data.count} pools · fetched ${data.fetched_at} · ${data.attribution}`;
+    $("meta").textContent = `Source: ${data.source} · ${data.count} pools · page ${data.page} · fetched ${data.fetched_at} · ${data.attribution}`;
     if (data.insight) {
       $("insightHeadline").textContent = data.insight.headline || "";
       $("insightList").innerHTML = (data.insight.lines || []).map((l) => `<li>${esc(l)}</li>`).join("");
     }
     $("status").textContent = data.count
-      ? `${data.count} Solana pools — ${state.feed === "trending" ? "trending" : "newest"} first, ranked by Gem score. Click a row for the detail view.`
+      ? `${data.count} Solana pools — ${state.feed === "trending" ? "trending" : state.feed === "new" ? "newest" : "top filtered"} first, ranked by Gem score. Click a row for the detail view.`
       : "No pools match those filters — lower the minimums and try again.";
+    updatePager(data.count);
     renderRows();
   } catch (e) {
     err.hidden = false;
@@ -175,9 +194,12 @@ $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) $("mo
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("modal").hidden = true; });
 
 $("feedSeg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  if (b.disabled) return;
   $("feedSeg").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
-  b.classList.add("active"); state.feed = b.dataset.feed; loadBoard();
+  b.classList.add("active"); state.feed = b.dataset.feed; state.page = 1; loadBoard();
 }));
+$("prevPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadBoard(); } });
+$("nextPage").addEventListener("click", () => { state.page += 1; loadBoard(); });
 $("sort").addEventListener("change", (e) => { state.sort = e.target.value; loadBoard(); });
 $("minLiq").addEventListener("change", loadBoard);
 $("minVol").addEventListener("change", loadBoard);

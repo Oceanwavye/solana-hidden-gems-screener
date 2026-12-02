@@ -11,12 +11,72 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from server import build_insights, pool_row
 
 
-def _row(symbol, score=50.0, vol=10_000, liq=20_000, change=5.0, flags=None):
+def _row(symbol, score=50.0, vol=10_000, liq=20_000, change=5.0, flags=None, dex="raydium"):
     return {
         "token_symbol": symbol, "token_name": symbol,
         "volume_24h_usd": vol, "liquidity_usd": liq,
         "change_24h_pct": change, "score": score, "risk_flags": flags or [],
+        "dex": dex,
     }
+
+
+def _prev(**overrides):
+    snap = {
+        "date": "2026-12-01", "feed": "trending", "pool_count": 4,
+        "total_vol": 100_000, "concentration": 50.0, "median_score": 50.0,
+        "survival_count": 1, "survival_total": 4,
+        "dex_top": "raydium", "dex_top_share": 60.0, "dex_shares": {"raydium": 60.0},
+        "mover_symbol": "AAA", "mover_change": 5.0, "mover_vol": 10_000,
+    }
+    snap.update(overrides)
+    return snap
+
+
+def test_day_over_day_reports_changes():
+    rows = [_row("AAA", vol=90_000, score=60.0), _row("BBB", vol=5_000, score=55.0),
+            _row("CCC", vol=5_000, score=50.0), _row("DDD", vol=1_000, score=45.0)]
+    out = build_insights("trending", rows, previous=_prev())
+    text = " ".join(out["lines"])
+    assert "vs 2026-12-01" in text, out
+    assert "concentration" in text.lower() or "Median Gem score" in text, out
+    assert out["compared_to"] == "2026-12-01", out
+
+
+def test_first_day_says_so_plainly():
+    out = build_insights("trending", [_row("AAA")])
+    text = " ".join(out["lines"])
+    assert "First day tracked" in text, out
+    assert "vs yesterday" not in text, out
+    assert out["compared_to"] is None, out
+
+
+def test_same_day_snapshot_is_never_a_change():
+    # A snapshot from today must not produce "vs yesterday" lines: a
+    # same-day re-read is not a new day of data.
+    prev = _prev(date="2026-12-02")
+    out = build_insights("trending", [_row("AAA")], previous=prev)
+    assert "vs 2026-12-02" not in " ".join(out["lines"]), out
+    assert "First day tracked" not in " ".join(out["lines"]), out
+    assert out["compared_to"] is None, out
+
+
+def test_trivial_changes_are_not_reported():
+    rows = [_row("AAA", vol=90_000, score=50.0), _row("BBB", vol=5_000, score=50.0),
+            _row("CCC", vol=5_000, score=50.0), _row("DDD", vol=1_000, score=50.0)]
+    prev = _prev(total_vol=101_000, concentration=99.0, median_score=50.0,
+                 dex_top_share=100.0)
+    out = build_insights("trending", rows, previous=prev)
+    text = " ".join(out["lines"])
+    assert "little changed" in text, out
+    assert "is up" not in text and "is down" not in text, out
+
+
+def test_dex_share_line_names_the_leading_dex():
+    rows = [_row("AAA", vol=80_000, dex="raydium"), _row("BBB", vol=20_000, dex="orca")]
+    out = build_insights("trending", rows, previous=None)
+    text = " ".join(out["lines"])
+    assert "raydium leads" in text.lower(), out
+    assert "80.0%" in text, out
 
 
 def test_trending_insight_reports_concentration():

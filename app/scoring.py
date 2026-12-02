@@ -6,21 +6,30 @@ result, so the ranking can be checked.
 
 Score (0-100) = liquidity 25 + volume 25 + momentum 20 + age 15 + activity 15
 
-  liquidity  25 * min(1, log10(reserve_usd + 10) / 6)
-             $1k -> ~12.5, $100k -> ~20.8, $1M -> 25.0
-  volume     25 * min(1, log10(vol24_usd + 10) / 7)
-             $10k -> ~14.3, $100k -> ~17.9, $1M -> ~21.4, $10M -> 25.0
+Calibrated 2026-12-02 on the live trending feed (20 pools): the first
+version's log scales saturated — median score 76.2, 60% of pools scored
+75+ ("Sparkling"), so the bands meant nothing. The scales below are
+anchored so a typical trending pool lands near the middle of each
+component: after recalibration the same feed's median is ~58 and only
+~10-15% of pools reach 75+.
+
+  liquidity  25 * min(1, max(0, log10(reserve_usd + 10) - 3.2) / 4)
+             $1k -> 0, $100k -> ~11.3, $1M -> ~17.5, $10M -> 25.0
+  volume     25 * min(1, max(0, log10(vol24_usd + 10) - 4.5) / 3.2)
+             $10k -> 0, $100k -> ~3.9, $1M -> ~11.7, $10M -> ~19.5
   momentum   clamp(10 + h24_price_change_pct * 0.08, 0, 20)
              0% -> 10, +100% -> 18, +200% -> 20, -50% -> 6
              Rewards a rising token without letting one vertical
              pump dominate the board.
-  age        pool age in days: <1d -> 5, 1-7d -> 12, 7-30d -> 15,
-             30-180d -> 10, >180d -> 6, unknown -> 8
+  age        pool age in days: <1d -> 3, 1-7d -> 8, 7-30d -> 12,
+             30-180d -> 9, >180d -> 5, unknown -> 6
              Newest is interesting, but a pool that has survived
              a week or a month has proved more than one minted
              minutes ago.
-  activity   15 * min(1, log10(unique_traders_h24 + 1) / 4)
-             10 traders -> ~3.9, 100 -> ~7.5, 1,000 -> ~11.3, 10k -> 15
+  activity   15 * min(1, max(0, log10(unique_traders_h24 + 1) - 1.5) / 2.5)
+             10 traders -> 0, 100 -> ~3.0, 1,000 -> ~9.0, 10k -> 15
+
+Bands: 75-100 Sparkling, 60-74 Promising, 40-59 Early, under 40 Tiny.
 
 Risk flags are shown, never silently folded into the score, so a
 high-scoring pool can still be visibly risky:
@@ -76,11 +85,11 @@ def age_in_days(pool_created_at, now=None):
 
 
 def liquidity_score(reserve_usd):
-    return round(25.0 * min(1.0, math.log10(max(reserve_usd, 0.0) + 10.0) / 6.0), 2)
+    return round(25.0 * min(1.0, max(0.0, math.log10(max(reserve_usd, 0.0) + 10.0) - 3.2) / 4.0), 2)
 
 
 def volume_score(vol24_usd):
-    return round(25.0 * min(1.0, math.log10(max(vol24_usd, 0.0) + 10.0) / 7.0), 2)
+    return round(25.0 * min(1.0, max(0.0, math.log10(max(vol24_usd, 0.0) + 10.0) - 4.5) / 3.2), 2)
 
 
 def momentum_score(change24_pct):
@@ -89,20 +98,20 @@ def momentum_score(change24_pct):
 
 def age_score(age_days):
     if age_days is None:
-        return 8.0
+        return 6.0
     if age_days < 1:
-        return 5.0
+        return 3.0
     if age_days < 7:
-        return 12.0
+        return 8.0
     if age_days < 30:
-        return 15.0
+        return 12.0
     if age_days < 180:
-        return 10.0
-    return 6.0
+        return 9.0
+    return 5.0
 
 
 def activity_score(unique_traders24):
-    return round(15.0 * min(1.0, math.log10(max(unique_traders24, 0) + 1) / 4.0), 2)
+    return round(15.0 * min(1.0, max(0.0, math.log10(max(unique_traders24, 0) + 1) - 1.5) / 2.5), 2)
 
 
 def risk_flags(attrs, age_days):

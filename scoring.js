@@ -1,11 +1,15 @@
 /* Gem score (model 'tail-1' internally) — exact client-side port of app/scoring.py (same model,
    same formulas, same risk flags). Written fresh for this hackathon entry.
    Score (0-100) = liquidity 25 + volume 25 + momentum 20 + age 15 + activity 15
-   liquidity  25 * min(1, log10(reserve_usd + 10) / 6)
-   volume     25 * min(1, log10(vol24_usd + 10) / 7)
+   Calibrated 2026-12-02 on the live trending feed: the first version's log scales saturated
+   (median 76.2, 60% scored 75+), so the scales below are anchored so a typical trending pool
+   lands near the middle of each component (median ~58, ~10-15% reach 75+).
+   liquidity  25 * min(1, max(0, log10(reserve_usd + 10) - 3.2) / 4)
+   volume     25 * min(1, max(0, log10(vol24_usd + 10) - 4.5) / 3.2)
    momentum   clamp(10 + h24_change_pct * 0.08, 0, 20)
-   age        <1d: 5, 1-7d: 12, 7-30d: 15, 30-180d: 10, >180d: 6, unknown: 8
-   activity   15 * min(1, log10(unique_traders_24h + 1) / 4)
+   age        <1d: 3, 1-7d: 8, 7-30d: 12, 30-180d: 9, >180d: 5, unknown: 6
+   activity   15 * min(1, max(0, log10(unique_traders_24h + 1) - 1.5) / 2.5)
+   Bands: 75-100 Sparkling, 60-74 Promising, 40-59 Early, under 40 Tiny.
    Risk flags are shown, never folded into the score. */
 const MODEL_VERSION = "tail-1";
 
@@ -23,18 +27,18 @@ function ageInDays(poolCreatedAt, now = new Date()) {
   if (isNaN(created)) return null;
   return Math.max(0, (now - created) / 86400000);
 }
-const liquidityScore = (r) => Math.round(25 * Math.min(1, Math.log10(Math.max(r, 0) + 10) / 6) * 100) / 100;
-const volumeScore = (v) => Math.round(25 * Math.min(1, Math.log10(Math.max(v, 0) + 10) / 7) * 100) / 100;
+const liquidityScore = (r) => Math.round(25 * Math.min(1, Math.max(0, Math.log10(Math.max(r, 0) + 10) - 3.2) / 4) * 100) / 100;
+const volumeScore = (v) => Math.round(25 * Math.min(1, Math.max(0, Math.log10(Math.max(v, 0) + 10) - 4.5) / 3.2) * 100) / 100;
 const momentumScore = (c) => Math.round(Math.max(0, Math.min(20, 10 + c * 0.08)) * 100) / 100;
 function ageScore(ageDays) {
-  if (ageDays == null) return 8;
-  if (ageDays < 1) return 5;
-  if (ageDays < 7) return 12;
-  if (ageDays < 30) return 15;
-  if (ageDays < 180) return 10;
-  return 6;
+  if (ageDays == null) return 6;
+  if (ageDays < 1) return 3;
+  if (ageDays < 7) return 8;
+  if (ageDays < 30) return 12;
+  if (ageDays < 180) return 9;
+  return 5;
 }
-const activityScore = (t) => Math.round(15 * Math.min(1, Math.log10(Math.max(t, 0) + 1) / 4) * 100) / 100;
+const activityScore = (t) => Math.round(15 * Math.min(1, Math.max(0, Math.log10(Math.max(t, 0) + 1) - 1.5) / 2.5) * 100) / 100;
 
 function riskFlags(attrs, ageDays) {
   const flags = [];

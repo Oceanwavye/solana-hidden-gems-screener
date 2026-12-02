@@ -11,14 +11,21 @@ Solana Hidden Gems Screener
 ## Description
 
 A live dashboard that ranks newly-active, hidden-gem Solana DEX pools
-and explains what's driving hidden gems today. Every row is a real Solana
-pool from CoinGecko, ranked by a transparent Gem score (0–100) built
-from liquidity, 24h volume, momentum, pool age and trader activity,
-with risk flags shown separately — never hidden inside the score. On
-top of the ranking, a "Today's takeaway" insight box reads the whole
-live feed and reports volume concentration, new-pool survival, and the
-day's biggest mover (only counted on real volume, so a tiny pool can't
-fake a move). It answers the Analytics question — is the insight
+and explains what's driving hidden gems today — and how that changed
+since yesterday. Every row is a real Solana pool from CoinGecko, ranked
+by a transparent Gem score (0–100) built from liquidity, 24h volume,
+momentum, pool age and trader activity, with risk flags shown
+separately — never hidden inside the score. On top of the ranking, a
+"Today's takeaway" insight box reads the whole live feed and reports
+volume concentration, new-pool survival, which DEX leads the feed, and
+the day's biggest mover (only counted on real volume, so a tiny pool
+can't fake a move) — and, when a snapshot from an earlier day exists,
+how each of those numbers moved vs that day. The score is calibrated so
+Sparkling (75+) is rare: on the 2 Dec trending feed the median was
+57.7 and only 1 of 20 pools reached 75+. A third feed, Top filtered,
+uses CoinGecko's megafilter to surface Solana pools clearing $5k
+liquidity and $1k of 24h volume, and all feeds page through 10 pages
+of 20 pools. It answers the Analytics question — is the insight
 original, accurate, and worth sharing? — rather than giving a trading
 verdict: the app gives no Buy / Watch / Avoid call.
 

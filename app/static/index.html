@@ -22,6 +22,7 @@
       <div class="segmented" id="feedSeg">
         <button data-feed="trending" class="active" type="button">Trending pools</button>
         <button data-feed="new" type="button">Newest pools</button>
+        <button data-feed="megafilter" type="button" id="megaBtn" title="Top filtered pools — needs a CoinGecko API key">Top filtered</button>
       </div>
     </div>
     <div class="group">
@@ -69,6 +70,12 @@
       <tbody id="rows"></tbody>
     </table>
   </section>
+
+  <nav class="pager" aria-label="Pages">
+    <button id="prevPage" type="button">← Previous</button>
+    <span id="pageLabel">Page 1</span>
+    <button id="nextPage" type="button">Next →</button>
+  </nav>
 
   <section class="model" aria-label="Scoring model">
     <h2>How the Gem score works (0–100)</h2>

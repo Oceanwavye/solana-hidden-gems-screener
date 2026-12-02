@@ -44,9 +44,30 @@ def test_momentum_is_capped():
 
 
 def test_age_peaks_at_7_to_30_days():
-    assert age_score(15) == 15.0
+    assert age_score(15) == 12.0
     assert age_score(0.1) < age_score(3) < age_score(15)
     assert age_score(400) < age_score(15)
+    assert age_score(None) == 6.0
+
+
+def test_small_pools_score_near_zero_on_size_components():
+    # Recalibration (2026-12-02): a $1k-reserve / $10k-volume pool with
+    # few traders should not sail through on log-scale saturation.
+    from scoring import activity_score, liquidity_score, volume_score
+    assert liquidity_score(1_000) == 0.0
+    assert volume_score(10_000) == 0.0
+    assert activity_score(10) == 0.0
+    assert liquidity_score(1_000_000) > 15.0
+    assert volume_score(10_000_000) > 15.0
+
+
+def test_typical_trending_pool_scores_mid_range():
+    # A pool with the live trending feed's typical fields (reserve ~$300k,
+    # 24h volume ~$1.6M, ~3,000 traders, 15 days old, flat price) should
+    # land in the 50-65 band — not 75+ — so Sparkling stays rare.
+    s = score_pool(_pool(reserve=300_000, vol24=1_600_000, change24=0.0,
+                         created="2026-11-17T00:00:00Z", traders=3000))
+    assert 50.0 <= s["score"] <= 65.0, s
 
 
 def test_low_liquidity_is_flagged_not_hidden():

@@ -25,7 +25,13 @@ const _bt = document.getElementById("brandTitle"); if (_bt) _bt.innerHTML = `Sol
 const _tg = document.getElementById("brandTagline"); if (_tg) _tg.textContent = `${BRAND.tagline} Data by CoinGecko API.`;
 const _ft = document.getElementById("brandFooter"); if (_ft) _ft.innerHTML = `Data by CoinGecko API · <b>${BRAND.fullTitle}</b> v1 · Built for the CoinGecko × Superteam hackathon, Analytics track`;
 const $ = (id) => document.getElementById(id);
-const state = { feed: "trending", sort: "score", rows: [] };
+const state = { feed: "trending", sort: "score", page: 1, rows: [] };
+
+function updatePager(count) {
+  $("pageLabel").textContent = `Page ${state.page}`;
+  $("prevPage").disabled = state.page <= 1;
+  $("nextPage").disabled = count < 20; // fewer than a full page: no more pages
+}
 
 const _cache = new Map(); // url -> {at, data}
 async function gtGet(path, params = {}) {
@@ -103,23 +109,95 @@ function poolRow(pool, score, included) {
   };
 }
 
-/* --- insight layer: exact port of server.py build_insights() --- */
-function buildInsights(feed, rows) {
-  if (!rows.length) return { headline: "No pools in this feed right now.", lines: [] };
+/* --- daily snapshots (day-over-day): exact port of server.py ---------
+   One snapshot per feed per UTC date, kept in localStorage under
+   "hg-snapshots-v1". A change is only ever reported against a snapshot
+   from an earlier date — never invented, never a same-day "change". */
+const SNAP_KEY = "hg-snapshots-v1";
+function snapshotFor(feed, rows) {
   const totalVol = rows.reduce((a, r) => a + r.volume_24h_usd, 0);
   const top3Vol = [...rows].sort((a, b) => b.volume_24h_usd - a.volume_24h_usd).slice(0, 3)
     .reduce((a, r) => a + r.volume_24h_usd, 0);
   const concentration = totalVol ? Math.round(1000 * top3Vol / totalVol) / 10 : 0;
   const medianScore = [...rows].sort((a, b) => a.score - b.score)[Math.floor(rows.length / 2)].score;
+  const survived = rows.filter((r) => r.liquidity_usd >= 5000 && r.volume_24h_usd >= 1000);
+  const leaders = rows.filter((r) => r.volume_24h_usd >= 1000);
+  const mover = leaders.length ? leaders.reduce((a, b) => (b.change_24h_pct > a.change_24h_pct ? b : a)) : null;
+  const dexVol = {};
+  rows.forEach((r) => { const d = (r.dex || "").trim(); if (d) dexVol[d] = (dexVol[d] || 0) + r.volume_24h_usd; });
+  const dexShares = {};
+  Object.entries(dexVol).forEach(([d, v]) => { dexShares[d] = totalVol ? Math.round(1000 * v / totalVol) / 10 : 0; });
+  const dexTop = Object.keys(dexShares).sort((a, b) => dexShares[b] - dexShares[a])[0] || null;
+  return {
+    date: new Date().toISOString().slice(0, 10), feed, pool_count: rows.length,
+    total_vol: Math.round(totalVol * 100) / 100, concentration,
+    median_score: Math.round(medianScore * 10) / 10,
+    survival_count: survived.length, survival_total: rows.length,
+    dex_top: dexTop, dex_top_share: dexTop ? dexShares[dexTop] : null, dex_shares: dexShares,
+    mover_symbol: mover ? (mover.token_symbol || mover.token_name) : null,
+    mover_change: mover ? Math.round(mover.change_24h_pct * 10) / 10 : null,
+    mover_vol: mover ? Math.round(mover.volume_24h_usd * 100) / 100 : null,
+  };
+}
+function loadSnapshots() {
+  try { const d = JSON.parse(localStorage.getItem(SNAP_KEY) || "{}"); return d && typeof d === "object" ? d : {}; }
+  catch (e) { return {}; }
+}
+function previousSnapshot(feed, today) {
+  let best = null;
+  Object.values(loadSnapshots()).forEach((snap) => {
+    if (snap.feed !== feed || !snap.date || snap.date >= today) return;
+    if (!best || snap.date > best.date) best = snap;
+  });
+  return best;
+}
+function saveSnapshot(snap) {
+  try {
+    const data = loadSnapshots();
+    data[`${snap.feed}:${snap.date}`] = snap;
+    localStorage.setItem(SNAP_KEY, JSON.stringify(data));
+  } catch (e) { /* snapshots must never break the board */ }
+}
+function changeLines(today, prev) {
+  const lines = [];
+  let d = Math.round((today.concentration - prev.concentration) * 10) / 10;
+  if (Math.abs(d) >= 0.5) lines.push(`Volume concentration is ${d > 0 ? "up" : "down"} ${Math.abs(d).toFixed(1)} points vs ${prev.date} (${prev.concentration}% → ${today.concentration}% of 24h volume in the top 3).`);
+  d = Math.round((today.median_score - prev.median_score) * 10) / 10;
+  if (Math.abs(d) >= 0.5) lines.push(`Median Gem score is ${d > 0 ? "up" : "down"} ${Math.abs(d).toFixed(1)} points vs ${prev.date} (${prev.median_score} → ${today.median_score}).`);
+  if (prev.total_vol && today.total_vol) {
+    const pctChange = 100 * (today.total_vol - prev.total_vol) / prev.total_vol;
+    if (Math.abs(pctChange) >= 1) lines.push(`Total 24h volume is ${pctChange > 0 ? "up" : "down"} ${Math.abs(pctChange).toFixed(0)}% vs ${prev.date} ($${prev.total_vol.toLocaleString("en-US", { maximumFractionDigits: 0 })} → $${today.total_vol.toLocaleString("en-US", { maximumFractionDigits: 0 })}).`);
+  }
+  if (today.feed === "new" && prev.survival_total) {
+    if (today.survival_count !== prev.survival_count) lines.push(`New-pool survival is ${today.survival_count > prev.survival_count ? "up" : "down"}: ${today.survival_count} of ${today.survival_total} newest pools clear the bar today vs ${prev.survival_count} of ${prev.survival_total} on ${prev.date}.`);
+  }
+  if (today.dex_top && prev.dex_top) {
+    if (today.dex_top === prev.dex_top) {
+      d = Math.round(((today.dex_top_share || 0) - (prev.dex_top_share || 0)) * 10) / 10;
+      if (Math.abs(d) >= 1) lines.push(`${today.dex_top} ${d > 0 ? "gained" : "lost"} share: ${today.dex_top_share}% of 24h volume today vs ${prev.dex_top_share}% on ${prev.date}.`);
+    } else {
+      lines.push(`${today.dex_top} leads today with ${today.dex_top_share}% of 24h volume, taking over from ${prev.dex_top} (${prev.dex_top_share}% on ${prev.date}).`);
+    }
+  }
+  return lines;
+}
+
+/* --- insight layer: exact port of server.py build_insights() --- */
+function buildInsights(feed, rows, previous = null) {
+  if (!rows.length) return { headline: "No pools in this feed right now.", lines: [] };
+  const snap = snapshotFor(feed, rows);
+  const totalVol = snap.total_vol;
+  const concentration = snap.concentration;
+  const medianScore = snap.median_score;
   const leaders = rows.filter((r) => r.volume_24h_usd >= 1000);
   const mover = leaders.length ? leaders.reduce((a, b) => (b.change_24h_pct > a.change_24h_pct ? b : a)) : null;
   const lines = [];
   if (feed === "trending") {
     lines.push(`Volume is ${concentration >= 60 ? "concentrated" : "spread out"}: the top 3 trending pools take ${concentration}% of this feed's 24h volume ($${totalVol.toLocaleString("en-US", { maximumFractionDigits: 0 })} across ${rows.length} pools).`);
   } else {
-    const survived = rows.filter((r) => r.liquidity_usd >= 5000 && r.volume_24h_usd >= 1000);
-    lines.push(`New-pool survival: ${survived.length} of ${rows.length} newest pools already have at least $5k liquidity and $1k of 24h volume; the rest are still unproven — most new Solana pools never clear that bar.`);
+    lines.push(`New-pool survival: ${snap.survival_count} of ${rows.length} newest pools already have at least $5k liquidity and $1k of 24h volume; the rest are still unproven — most new Solana pools never clear that bar.`);
   }
+  if (snap.dex_top) lines.push(`${snap.dex_top} leads this feed: ${snap.dex_top_share}% of 24h volume runs through it.`);
   if (mover) {
     lines.push(`Biggest mover: ${mover.token_symbol || mover.token_name} ${mover.change_24h_pct >= 0 ? "+" : ""}${mover.change_24h_pct.toFixed(1)}% in 24h on $${mover.volume_24h_usd.toLocaleString("en-US", { maximumFractionDigits: 0 })} volume, Gem score ${mover.score.toFixed(1)}/100 — momentum, not just price.`);
   } else {
@@ -127,10 +205,18 @@ function buildInsights(feed, rows) {
   }
   const flagged = rows.filter((r) => r.risk_flags && r.risk_flags.length).length;
   lines.push(`Median Gem score is ${medianScore.toFixed(1)}/100, and ${flagged} of ${rows.length} pools carry at least one risk flag (low liquidity, extreme move, or one-sided trading).`);
+  let comparedTo = null;
+  if (previous && previous.date && previous.date !== snap.date) {
+    const changes = changeLines(snap, previous);
+    if (changes.length) { lines.push(...changes); comparedTo = previous.date; }
+    else { lines.push("Versus yesterday, the tracked numbers are little changed."); comparedTo = previous.date; }
+  } else if (!previous) {
+    lines.push("First day tracked: this is today's baseline — check back tomorrow to see how these numbers moved.");
+  }
   const headline = feed === "trending"
     ? `${concentration >= 60 ? "Trending is concentrated" : "Hidden gems are spread out today"} — top 3 take ${concentration}% of 24h volume; median score ${medianScore.toFixed(1)}/100.`
-    : `${rows.filter((r) => r.liquidity_usd >= 5000 && r.volume_24h_usd >= 1000).length} of ${rows.length} newest pools look alive so far; median score ${medianScore.toFixed(1)}/100.`;
-  return { headline, lines };
+    : `${snap.survival_count} of ${rows.length} newest pools look alive so far; median score ${medianScore.toFixed(1)}/100.`;
+  return { headline, lines, compared_to: comparedTo, snapshot: snap };
 }
 
 async function loadBoard() {
@@ -141,12 +227,26 @@ async function loadBoard() {
   try {
     const path = state.feed === "trending"
       ? "/networks/solana/trending_pools" : "/networks/solana/new_pools";
-    const data = await gtGet(path, { include: "base_token,dex", page: "1" });
+    const data = await gtGet(path, { include: "base_token,dex", page: String(state.page) });
     const pools = data.data || [];
     const included = {};
     (data.included || []).forEach((it) => { included[it.id] = it; });
     const allRows = rankPools(pools).map(([score, pool]) => poolRow(pool, score, included));
-    const insight = buildInsights(state.feed, allRows);
+    // The takeaway and the daily snapshot always describe page 1 of the
+    // feed, never a later page. On page 2+ the page-1 call is served from
+    // the 60s in-memory cache, so it costs no extra keyless request.
+    let insightRows = allRows;
+    if (state.page !== 1) {
+      try {
+        const data1 = await gtGet(path, { include: "base_token,dex", page: "1" });
+        const included1 = {};
+        (data1.included || []).forEach((it) => { included1[it.id] = it; });
+        insightRows = rankPools(data1.data || []).map(([score, pool]) => poolRow(pool, score, included1));
+      } catch (e) { insightRows = allRows; }
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const insight = buildInsights(state.feed, insightRows, previousSnapshot(state.feed, today));
+    if (state.page === 1) saveSnapshot(insight.snapshot);
     let rows = allRows.filter((r) => r.liquidity_usd >= minLiq && r.volume_24h_usd >= minVol);
     if (state.sort === "volume") rows.sort((a, b) => b.volume_24h_usd - a.volume_24h_usd);
     else if (state.sort === "newest") rows.sort((a, b) => String(b.pool_created_at || "").localeCompare(String(a.pool_created_at || "")));
@@ -155,12 +255,13 @@ async function loadBoard() {
     rows.forEach((r, i) => { r.rank = i + 1; });
     state.rows = rows;
     const fetchedAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-    $("meta").textContent = `Source: geckoterminal-keyless · ${rows.length} pools · fetched ${fetchedAt} · ${ATTRIBUTION}`;
+    $("meta").textContent = `Source: geckoterminal-keyless · ${rows.length} pools · page ${state.page} · fetched ${fetchedAt} · ${ATTRIBUTION}`;
     $("insightHeadline").textContent = insight.headline || "";
     $("insightList").innerHTML = (insight.lines || []).map((l) => `<li>${esc(l)}</li>`).join("");
     $("status").textContent = rows.length
       ? `${rows.length} Solana pools — ${state.feed === "trending" ? "trending" : "newest"} first, ranked by Gem score. Click a row for the detail view.`
       : "No pools match those filters — lower the minimums and try again.";
+    updatePager(rows.length);
     renderRows();
   } catch (e) {
     err.hidden = false;
@@ -273,8 +374,10 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("modal")
 
 $("feedSeg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
   $("feedSeg").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
-  b.classList.add("active"); state.feed = b.dataset.feed; loadBoard();
+  b.classList.add("active"); state.feed = b.dataset.feed; state.page = 1; loadBoard();
 }));
+$("prevPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadBoard(); } });
+$("nextPage").addEventListener("click", () => { state.page += 1; loadBoard(); });
 $("sort").addEventListener("change", (e) => { state.sort = e.target.value; loadBoard(); });
 $("minLiq").addEventListener("change", loadBoard);
 $("minVol").addEventListener("change", loadBoard);
