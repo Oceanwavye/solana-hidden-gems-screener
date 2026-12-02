@@ -1,7 +1,7 @@
 # Demo video script — Solana Hidden Gems Screener (max 3 minutes)
 
 Target length: 2:50–3:00. Record the live demo at
-https://muse.ai/s/solana-long-tail-screener-xvxm7lxk4xrl42j/BUynjAsd-fN7r9w91Bzviug9LAhtdlQlleAlAhY1pHQ
+https://oceanwavye.github.io/solana-hidden-gems-screener/
 in a desktop browser at 1280×900. No API key is shown at any point.
 Disclaimer on screen at the end: "A screener, not investment advice."
 

@@ -24,7 +24,7 @@ verdict: the app gives no Buy / Watch / Avoid call.
 
 ## Live demo
 
-https://muse.ai/s/solana-long-tail-screener-xvxm7lxk4xrl42j/BUynjAsd-fN7r9w91Bzviug9LAhtdlQlleAlAhY1pHQ
+https://oceanwavye.github.io/solana-hidden-gems-screener/
 
 ## Public GitHub repo
 

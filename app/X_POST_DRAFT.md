@@ -13,7 +13,7 @@ Live Solana DEX pools, ranked by a transparent Gem score — plus a
 daily takeaway on what's actually driving hidden gems: volume
 concentration, new-pool survival, biggest mover on real volume.
 
-Try it: https://muse.ai/s/solana-long-tail-screener-xvxm7lxk4xrl42j/BUynjAsd-fN7r9w91Bzviug9LAhtdlQlleAlAhY1pHQ
+Try it: https://oceanwavye.github.io/solana-hidden-gems-screener/
 
 Data by CoinGecko API.
 

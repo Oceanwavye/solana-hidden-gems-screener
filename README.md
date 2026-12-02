@@ -28,7 +28,7 @@ Every screen carries **“Data by CoinGecko API”** attribution.
 
 ## Live demo
 
-**Public live demo:** https://muse.ai/s/solana-long-tail-screener-xvxm7lxk4xrl42j/BUynjAsd-fN7r9w91Bzviug9LAhtdlQlleAlAhY1pHQ
+**Public live demo:** https://oceanwavye.github.io/solana-hidden-gems-screener/
 
 The live demo is the **static build** of this same app (`demo-static/` at the
 repo root): same tail-1 scoring, same insight layer, same feeds / filters /
@@ -184,7 +184,7 @@ app/
       only; only new work from 1 Dec; this build is fresh, no Token Radar code
 - [x] Insight layer (Today's takeaway) for the Analytics lens
 - [ ] Public GitHub repo (this `app/` tree, with `.env` excluded by `.gitignore`)
-- [x] Live app link — public demo at https://muse.ai/s/solana-long-tail-screener-xvxm7lxk4xrl42j/BUynjAsd-fN7r9w91Bzviug9LAhtdlQlleAlAhY1pHQ (static build in `demo-static/`, same scoring/insight as `app/`)
+- [x] Live app link — public demo at https://oceanwavye.github.io/solana-hidden-gems-screener/ (static build in `demo-static/`, same scoring/insight as `app/`)
 - [ ] Demo video, up to 3 min (feed → filter → detail view → takeaway)
 - [x] 2–4 screenshots / GIFs of the dashboard and detail view — `app/screenshots/01-dashboard-trending.png`, `02-newest-feed.png`, `03-detail-view.png`, captured live 2026-12-02
 - [ ] Build-in-public post on X tagging @coingecko_api and @superteam
