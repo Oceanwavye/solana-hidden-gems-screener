@@ -1,11 +1,8 @@
-"""Gem score model (internally "tail-1") for the Solana Hidden Gems Screener.
+"""Gem score model for the Solana Hidden Gems Screener.
 
-Fresh model written for this hackathon entry. It is *inspired by* the
-idea of a transparent, checkable score (every input is shown next to the
-result), but none of its arithmetic, weights or code is copied from the
-earlier Token Radar model: that model ranked pre-token protocols by an
-implied dollar value from TVL; this one scores *live on-chain Solana
-pools* 0-100 from the pool's own CoinGecko / GeckoTerminal fields.
+Scores live on-chain Solana pools 0-100 from the pool's own
+CoinGecko / GeckoTerminal fields. Every input is shown next to the
+result, so the ranking can be checked.
 
 Score (0-100) = liquidity 25 + volume 25 + momentum 20 + age 15 + activity 15
 

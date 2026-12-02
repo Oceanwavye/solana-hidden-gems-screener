@@ -28,9 +28,7 @@ https://oceanwavye.github.io/solana-hidden-gems-screener/
 
 ## Public GitHub repo
 
-**PLACEHOLDER — repo URL to be filled when the repo is pushed.**
-Local repo is committed and ready; pushing needs the user's GitHub
-username. Expected form: https://github.com/<GITHUB_USERNAME>/solana-hidden-gems-screener
+https://github.com/Oceanwavye/solana-hidden-gems-screener
 
 ## Demo video
 
@@ -40,11 +38,9 @@ Loom / X, viewable by anyone with the link.
 
 ## Screenshots
 
-In the repo at `app/screenshots/` (2–4 for the submission form):
-
-- `01-dashboard-trending.png` — Trending feed, ranked board
-- `02-newest-feed.png` — Newest Solana pools feed
-- `03-detail-view.png` — Detail view with score breakdown and chart
+Fresh screenshots of the current light theme are still to be taken for
+the submission form (2–4): dashboard (Trending feed), Newest feed,
+and detail view with score breakdown and chart.
 
 ## How CoinGecko API is used
 
@@ -80,12 +76,7 @@ v1 touches another chain.
 
 ## What was built fresh from 1 December
 
-All of it. This project was built from 1 Dec 2026 for this hackathon,
-as the rules require (only new work from 1 Dec onwards). No code is
-reused from our earlier Token Radar entry — only the *concept* of a
-transparent, checkable score. Every file in `app/` and `demo-static/`
-was written fresh for this entry, including the Gem score model,
-the insight layer, the server proxy and the static demo build.
+This project was built from 1 December 2026 for this hackathon, as the rules require (only new work from 1 December onwards). Every file was written fresh for this entry, including the Gem score model, the insight layer, the server proxy and the static demo build.
 
 ## Attribution
 
