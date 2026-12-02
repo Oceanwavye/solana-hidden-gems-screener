@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Hidden Gems Screener — Data by CoinGecko API</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1 id="brandTitle">Solana <span class="gem">Hidden Gems</span> Screener</h1>
+    <p class="sub" id="brandTagline">Tokens beyond the top 100 — the small, new and overlooked coins on Solana, ranked so you can spot the interesting ones early. Data by CoinGecko API.</p>
+  </div>
+  <div class="meta" id="meta">Loading…</div>
+</header>
+
+<main>
+  <section class="controls" aria-label="Filters">
+    <div class="group">
+      <label>Feed</label>
+      <div class="segmented" id="feedSeg">
+        <button data-feed="trending" class="active" type="button">Trending pools</button>
+        <button data-feed="new" type="button">Newest pools</button>
+      </div>
+    </div>
+    <div class="group">
+      <label for="minLiq">Min liquidity ($)</label>
+      <input id="minLiq" type="number" min="0" step="1000" value="0">
+    </div>
+    <div class="group">
+      <label for="minVol">Min 24h volume ($)</label>
+      <input id="minVol" type="number" min="0" step="1000" value="0">
+    </div>
+    <div class="group">
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option value="score">Gem score</option>
+        <option value="volume">24h volume</option>
+        <option value="newest">Newest pool</option>
+        <option value="change">24h change</option>
+      </select>
+    </div>
+    <div class="group grow">
+      <label for="search">Search token name, symbol or address</label>
+      <input id="search" type="search" placeholder="e.g. CLAUDIA or 2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM">
+    </div>
+    <button id="refresh" type="button">Refresh</button>
+  </section>
+
+  <section class="insight" id="insightBox" aria-label="Today's takeaway">
+    <h2>Today's takeaway — what's driving hidden gems</h2>
+    <p class="headline" id="insightHeadline">Loading…</p>
+    <ul id="insightList"><li>Loading…</li></ul>
+    <p class="sub">Generated from this feed's live pools, right now. Data by CoinGecko API.</p>
+  </section>
+
+  <p class="hint" id="status">Fetching live pools…</p>
+  <p class="error" id="error" hidden></p>
+
+  <section class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Token</th><th>Price</th><th>24h</th><th>24h volume</th>
+          <th>Liquidity</th><th>Pool age</th><th>DEX</th><th>Gem score</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section class="model" aria-label="Scoring model">
+    <h2>How the Gem score works (0–100)</h2>
+    <p>Liquidity 25 · Volume 25 · Momentum 20 · Age 15 · Activity 15. Every row shows its five
+    components and a plain-English reason, so you can check the ranking. Risk flags are shown
+    separately and never hidden inside the score. Full formula in the project README.</p>
+    <p class="warn">This is a screener, not investment advice. Small, new Solana tokens can lose
+    most of their value in minutes; low-liquidity pools are easy to move and hard to exit.</p>
+  </section>
+</main>
+
+<footer id="brandFooter">Data by CoinGecko API · <b>Solana Hidden Gems Screener</b> v1 · Built for the CoinGecko × Superteam hackathon, Analytics track</footer>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <button class="close" id="closeModal" type="button" aria-label="Close">×</button>
+    <h2 id="detailTitle">Token</h2>
+    <p class="sub" id="detailSub"></p>
+    <p class="attrib">Data by CoinGecko API</p>
+    <div id="detailBody"><p>Loading…</p></div>
+    <canvas id="chart" width="640" height="180"></canvas>
+    <p class="chart-note" id="chartNote"></p>
+  </div>
+</div>
+
+<script src="scoring.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
