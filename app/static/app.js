@@ -211,4 +211,21 @@ $("search").addEventListener("input", (e) => {
   searchTimer = setTimeout(() => { q ? search(q) : loadBoard(); }, 500);
 });
 
-loadBoard();
+// Deep links: ?feed=trending|new|megafilter &page=N &pool=<pool address>
+// opens that feed/page, and that pool's detail view, on load.
+const _params = new URLSearchParams(location.search);
+const _feed = _params.get("feed");
+if (_feed && ["trending", "new", "megafilter"].includes(_feed)) {
+  state.feed = _feed;
+  $("feedSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x.dataset.feed === _feed));
+}
+const _page = parseInt(_params.get("page") || "1", 10);
+if (_page >= 1 && _page <= 10) state.page = _page;
+const _pool = _params.get("pool");
+(async () => {
+  await loadBoard();
+  if (_pool) {
+    const row = state.rows.find((r) => r.pool_address === _pool);
+    if (row) openDetail(row.token_address, row.pool_address);
+  }
+})();
